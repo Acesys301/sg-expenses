@@ -8,8 +8,8 @@ Installable web app (PWA) for LTA & Star Gaming petty cash. It saves every expen
 
 | Tab | What you do there |
 | --- | --- |
-| Home | This month's total for each currency (LAK, THB, USD, never mixed), monthly budget bar, spending by category, latest expenses |
-| Add | Amount with quick buttons, currency, category, description, date, Ref No, entity (LTA / SGC / Shared), exchange rate, remark, up to 8 receipt photos or PDFs, ✨ Read receipt with Google AI |
+| Home | **Petty cash left** (opening balance or brought forward, + top-ups, − expenses paid with petty cash), + Add petty cash, this month's total for each currency (LAK, THB, USD, never mixed), monthly budget bar, spending by category, latest expenses |
+| Add | Amount with quick buttons, currency, category, description, date, Ref No, entity (LTA / SGC / Shared), paid with (Petty cash / Bank transfer / Own money), exchange rate, remark, up to 8 receipt photos or PDFs, ✨ Read receipt with Google AI |
 | Expenses | The month's expenses by day, search and filters, edit ✎, delete ×, open receipts, export PDF or Excel for this month, last month, this year or any dates |
 | Settings | Google sign-in, budget, exchange rates, categories, Google AI key, Maiphaeng's history on/off, Drive links, backup and restore |
 
@@ -19,12 +19,15 @@ Use ‹ and › at the top to move between months.
 
 | What | Where |
 | --- | --- |
-| Expenses | "Monthly Expenses 2026-2027" → tab **Expense Log** (A Date · B Description · C Ref No · D Category · E Amount · F Currency · G THB per unit · H Amount THB · I Entity · J Remark · K Added at · L Receipt links · M App ID) |
+| Expenses | "Monthly Expenses 2026-2027" → tab **Expense Log** (A Date · B Description · C Ref No · D Category · E Amount · F Currency · G THB per unit · H Amount THB · I Entity · J Remark · K Added at · L Receipt links · M App ID · N Paid with) |
+| Petty cash | same file → tab **Petty Cash** (A Date · B Type: Opening / Top-up · C Amount · D Currency · E LAK per unit · F Amount LAK · G Note · H Added at · I App ID) |
 | Categories | same file → tab **Expense Categories** (A Name · B Keywords) |
 | Exchange rates | same file → tab **Setup**, C4 (1 USD = THB) and C5 (1 THB = LAK) |
 | Monthly budget | same file → tab **Setup**, C7 (LAK) |
 | Receipts | Drive → Accounting/Receipts/YYYY-MM |
 | Maiphaeng's history | "Petty cash tracking 2026", tabs Feb-26 to December-26 (read only) |
+
+Petty cash balance = the latest opening balance + top-ups since then − expenses paid with "Petty cash" since then (Cash returned lines don't count). A new opening balance starts the count again, e.g. after a cash count.
 
 Deleting an expense blanks its row. Its receipt file stays in Drive.
 

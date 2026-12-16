@@ -1,13 +1,14 @@
 /* SG Expenses — installable web app that saves to Google Sheets and Drive. */
 (() => {
-const VERSION = "1.0.0";
+const VERSION = "1.2.0";
 const DEF = {
   log: "1f55WMYU-4Ux5gQAvXu-i0wt5mTZ0EYk5oV3ZiyftZME",   // Monthly Expenses 2026-2027
   src: "1oBJ3WROwlvQ8HpWhCwpWG5YdwgAZUA25lJxjVlc19Ig",   // Maiphaeng: Petty cash tracking 2026
   receipts: "1MBFQHK-2W-r3C73JpQWd6Z2QuyVkPPIi"          // Accounting/Receipts
 };
 const SCOPES = "openid email https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive";
-const LOGR = "'Expense Log'", CATR = "'Expense Categories'";
+const LOGR = "'Expense Log'", CATR = "'Expense Categories'", CASHR = "'Petty Cash'";
+const PAY = ["Petty cash", "Bank transfer", "Own money"];
 const HIST_TABS = [["Feb-26","2026-02"],["Mar-26","2026-03"],["April-26","2026-04"],["May-26","2026-05"],["June-26","2026-06"],["July-26","2026-07"],["August-26","2026-08"],["September-26","2026-09"],["October-26","2026-10"],["November-26","2026-11"],["December-26","2026-12"]];
 const ENTS = ["LTA", "SGC", "Shared"];
 const CURS = ["LAK", "THB", "USD"];
@@ -76,9 +77,10 @@ let hist = LS.get("hist", {lines: [], topups: {}, at: 0});
 let cats = LS.get("cats", DEFAULT_CATS);
 let rates = LS.get("rates", {usd: 32.40, lak: 685});
 let budget = LS.get("budget", 0);
+let cash = LS.get("cash", []);          // petty cash opening balances and top-ups
 let outbox = LS.get("outbox", []);      // [{t:"add"|"edit"|"del", id}]
 let month = today().slice(0, 7);
-const saveState = () => { LS.set("exps", exps); LS.set("outbox", outbox); };
+const saveState = () => { LS.set("exps", exps); LS.set("cash", cash); LS.set("outbox", outbox); };
 const toTHB = (amt, cur, rate) => amt * (rate || (cur === "THB" ? 1 : cur === "USD" ? rates.usd : 1 / rates.lak));
 const toCur = (e, c) => { const t = toTHB(e.amt, e.cur, e.rate); return c === "THB" ? t : t * rates.lak; };
 const showHist = () => LS.get("showHist", true);
@@ -152,12 +154,12 @@ async function uploadFile(blob, name, parent) {
 }
 
 // ---------- sheet rows ----------
-const toRow = e => [e.date, e.desc, e.ref, e.cat, e.amt, e.cur, e.rate || "", Math.round(toTHB(e.amt, e.cur, e.rate) * 100) / 100, e.ent, e.remark, e.added, (e.rcpts || []).join(" "), e.id];
+const toRow = e => [e.date, e.desc, e.ref, e.cat, e.amt, e.cur, e.rate || "", Math.round(toTHB(e.amt, e.cur, e.rate) * 100) / 100, e.ent, e.remark, e.added, (e.rcpts || []).join(" "), e.id, e.paid || "Petty cash"];
 function fromRow(r, row) {
   const d = isoOf(r[0]);
   return {id: String(r[12] || ""), row, date: d, desc: String(r[1] || ""), ref: String(r[2] || ""), cat: String(r[3] || "") || keyCat(r[1]) || "Other",
     amt: num(r[4]), cur: CURS.includes(String(r[5]).toUpperCase()) ? String(r[5]).toUpperCase() : "LAK", rate: num(r[6]), ent: String(r[8] || "LTA"),
-    remark: String(r[9] || ""), added: String(r[10] || ""), rcpts: String(r[11] || "").split(/\s+/).filter(u => /^https:\/\//.test(u)), files: [], src: "me"};
+    remark: String(r[9] || ""), added: String(r[10] || ""), rcpts: String(r[11] || "").split(/\s+/).filter(u => /^https:\/\//.test(u)), files: [], src: "me", paid: PAY.includes(String(r[13] || "")) ? String(r[13]) : "Petty cash"};
 }
 function parseHistTab(tab, mk, rows, topups, out) {
   const h = rows.findIndex(r => String(r[0]).trim() === "Date" && /desc/i.test(r[1] || "")); if (h < 0) return;
@@ -176,6 +178,27 @@ function parseHistTab(tab, mk, rows, topups, out) {
   }
 }
 const monthOf = e => e.month || String(e.date).slice(0, 7);
+const cashLAK = c => c.cur === "LAK" ? c.amt : c.amt * (c.rate || (c.cur === "THB" ? rates.lak : rates.usd * rates.lak));
+const toCashRow = c => [c.date, c.type, c.amt, c.cur, c.rate || "", Math.round(cashLAK(c)), c.note, c.added, c.id];
+const fromCashRow = (r, row) => ({id: String(r[8] || ""), row, date: isoOf(r[0]), type: /open/i.test(r[1]) ? "Opening" : "Top-up", amt: num(r[2]), cur: CURS.includes(String(r[3]).toUpperCase()) ? String(r[3]).toUpperCase() : "LAK", rate: num(r[4]), note: String(r[6] || ""), added: String(r[7] || "")});
+const fromPetty = e => e.src === "me" && (e.paid || "Petty cash") === "Petty cash" && e.cat !== RET;
+// Balance at the end of day `day` (YYYY-MM-DD): last opening on or before it, plus top-ups, minus petty cash expenses since then.
+function balance(day) {
+  const op = cash.filter(c => c.type === "Opening" && c.date <= day).sort((a, b) => a.date.localeCompare(b.date) || String(a.added).localeCompare(String(b.added))).pop();
+  if (!op) return null;
+  const tu = cash.filter(c => c.type === "Top-up" && c.date >= op.date && c.date <= day).reduce((a, c) => a + cashLAK(c), 0);
+  const sp = exps.filter(e => fromPetty(e) && e.date >= op.date && e.date <= day).reduce((a, e) => a + toCur(e, "LAK"), 0);
+  return {open: op, value: cashLAK(op) + tu - sp};
+}
+function pettyPeriod(from, to) {   // dates inclusive
+  const before = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10) - 1), b = balance(ymd(before));
+  const end = balance(to);
+  const opIn = cash.filter(c => c.type === "Opening" && c.date >= from && c.date <= to).sort((a, b) => a.date.localeCompare(b.date)).pop();
+  const since = opIn ? opIn.date : from;
+  const tops = cash.filter(c => c.type === "Top-up" && c.date >= since && c.date <= to);
+  const spent = exps.filter(e => fromPetty(e) && e.date >= since && e.date <= to);
+  return {start: opIn ? cashLAK(opIn) : b ? b.value : null, startLabel: opIn ? "Opening balance " + (d => d ? d.d + " " + MN[d.m - 1] : opIn.date)(parseDate(opIn.date)) : "Brought forward", tops, topTotal: tops.reduce((a, c) => a + cashLAK(c), 0), spentTotal: spent.reduce((a, e) => a + toCur(e, "LAK"), 0), end: end ? end.value : null};
+}
 
 // ---------- sync ----------
 let syncing = false, lastSync = LS.get("lastSync", 0);
@@ -187,13 +210,21 @@ function syncLabel() {
   setSync(n ? n + " waiting to sync" : lastSync ? "Synced " + new Date(lastSync).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "Signed in");
 }
 async function findRows() {
-  const [ids] = await batchGet(DEF.log, [LOGR + "!M2:M5000"]);
-  const map = {}; ids.forEach((r, i) => { if (r && r[0]) map[r[0]] = i + 2; }); return map;
+  const [ids, cids] = await batchGet(DEF.log, [LOGR + "!M2:M5000", CASHR + "!I2:I2000"]);
+  const map = {}, cmap = {}; ids.forEach((r, i) => { if (r && r[0]) map[r[0]] = i + 2; }); cids.forEach((r, i) => { if (r && r[0]) cmap[r[0]] = i + 2; }); return [map, cmap];
 }
-async function runOp(op, rowMap) {
+async function runOp(op, rowMap, cashMap) {
+  if (op.k === "cash") {
+    const row = cashMap[op.id];
+    if (op.t === "del") { if (row) { await putV(DEF.log, `${CASHR}!A${row}:I${row}`, [Array(9).fill("")]); delete cashMap[op.id]; } return; }
+    const c = cash.find(x => x.id === op.id); if (!c) return;
+    if (row) await putV(DEF.log, `${CASHR}!A${row}:I${row}`, [toCashRow(c)]);
+    else { const r = await appendV(DEF.log, CASHR + "!A1", [toCashRow(c)]); const m = r && r.updates && String(r.updates.updatedRange || "").match(/![A-Z]+(\d+)/); if (m) cashMap[c.id] = +m[1]; }
+    return;
+  }
   if (op.t === "del") {
     const row = rowMap[op.id]; if (!row) return;
-    await putV(DEF.log, `${LOGR}!A${row}:M${row}`, [Array(13).fill("")]); delete rowMap[op.id]; return;
+    await putV(DEF.log, `${LOGR}!A${row}:N${row}`, [Array(14).fill("")]); delete rowMap[op.id]; return;
   }
   const e = exps.find(x => x.id === op.id); if (!e) return;
   // Upload receipts that are still on this device.
@@ -209,14 +240,14 @@ async function runOp(op, rowMap) {
     e.files = e.files.filter(f => f !== fid); saveState(); idb.del(fid).catch(() => {});
   }
   const row = rowMap[e.id];
-  if (row) await putV(DEF.log, `${LOGR}!A${row}:M${row}`, [toRow(e)]);
+  if (row) await putV(DEF.log, `${LOGR}!A${row}:N${row}`, [toRow(e)]);
   else {
     const r = await appendV(DEF.log, LOGR + "!A1", [toRow(e)]);
     const m = r && r.updates && String(r.updates.updatedRange || "").match(/![A-Z]+(\d+)/); if (m) rowMap[e.id] = +m[1];
   }
 }
 async function pull(forceHist) {
-  const [log, cr, rr, br] = await batchGet(DEF.log, [LOGR + "!A2:M5000", CATR + "!A2:B200", "Setup!C4:C5", "Setup!C7"]);
+  const [log, cr, rr, br, pc] = await batchGet(DEF.log, [LOGR + "!A2:N5000", CATR + "!A2:B200", "Setup!C4:C5", "Setup!C7", CASHR + "!A2:I2000"]);
   const fix = [], list = [];
   log.forEach((r, i) => {
     if (!r || !r[1] || !num(r[4])) return;
@@ -224,6 +255,9 @@ async function pull(forceHist) {
     if (!e.id) { e.id = uid(); fix.push({range: `${LOGR}!M${i + 2}`, values: [[e.id]]}); }
     list.push(e);
   });
+  const clist = [];
+  pc.forEach((r, i) => { if (!r || !r[0] || (!num(r[2]) && !/open/i.test(r[1] || ""))) return; const c = fromCashRow(r, i + 2); if (!c.id) { c.id = uid(); fix.push({range: `${CASHR}!I${i + 2}`, values: [[c.id]]}); } clist.push(c); });
+  cash = clist;
   if (fix.length) await batchPut(DEF.log, fix);  // give older rows an App ID so they can be edited safely
   // Keep receipts still waiting on this device.
   for (const old of exps) if (old.files && old.files.length) { const n = list.find(x => x.id === old.id); if (n) n.files = old.files; }
@@ -245,7 +279,7 @@ async function sync(force) {
   syncing = true; setSync("Syncing…");
   try {
     if (!LS.get("hdrM", false)) { await putV(DEF.log, LOGR + "!M1", [["App ID"]]); LS.set("hdrM", true); }
-    if (outbox.length) { const map = await findRows(); while (outbox.length) { await runOp(outbox[0], map); outbox.shift(); saveState(); } }
+    if (outbox.length) { const [map, cmap] = await findRows(); while (outbox.length) { await runOp(outbox[0], map, cmap); outbox.shift(); saveState(); } }
     await pull(force);
     lastSync = Date.now(); LS.set("lastSync", lastSync); syncLabel();
   } catch (e) {
@@ -276,7 +310,20 @@ $("sync").parentElement.onclick = () => { if (!LS.get("client", "")) { location.
 
 // ---------- render ----------
 function monthLines() { return allLines().filter(e => monthOf(e) === month); }
+function renderCash() {
+  const first = month + "-01", lastDay = month + "-" + pad(new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate());
+  const t = today(), to = t < lastDay && t >= first ? t : lastDay;
+  const p = pettyPeriod(first, to), any = cash.some(c => c.type === "Opening");
+  const el = $("cashLeft");
+  if (!any) { el.textContent = "Not set"; el.classList.remove("neg"); $("cashRows").innerHTML = '<p class="small">Add your opening petty cash amount. Every expense paid with petty cash is then taken off it, and each top-up is added.</p><button class="btn pri cash-set" type="button" id="setOpen">Set opening petty cash</button>'; $("cashList").innerHTML = ""; return; }
+  if (p.end == null) { el.textContent = "Starts later"; $("cashRows").innerHTML = '<p class="small">Your opening balance is dated after this month.</p>'; $("cashList").innerHTML = ""; return; }
+  el.textContent = "₭" + fmt(p.end, "LAK"); el.classList.toggle("neg", p.end < 0);
+  $("cashRows").innerHTML = [[p.startLabel, p.start == null ? "–" : "₭" + fmt(p.start, "LAK")], ["+ Top-ups this month", "₭" + fmt(p.topTotal, "LAK")], ["− Paid from petty cash", "₭" + fmt(p.spentTotal, "LAK")], [to === t ? "= Left today" : "= Left at month end", "₭" + fmt(p.end, "LAK")]].map(([a, b]) => `<div class="cl"><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join("") + (p.end < 0 ? '<p class="msg err">Petty cash is overspent. Add a top-up.</p>' : "");
+  const items = cash.filter(c => c.date >= first && c.date <= lastDay).sort((a, b) => a.date.localeCompare(b.date));
+  $("cashList").innerHTML = items.map(c => { const d = parseDate(c.date), w = outbox.some(o => o.id === c.id); return `<div class="ci" data-cid="${esc(c.id)}"><span>${d ? d.d + " " + MN[d.m - 1] : ""} · ${esc(c.type === "Opening" ? "Opening balance" : "Top-up")}${c.cur !== "LAK" ? " · " + esc(SYM[c.cur] + fmt(c.amt, c.cur)) + " @" + esc(c.rate || "") : ""}${c.note ? " · " + esc(c.note) : ""}${w ? ' <span class="tag wait">waiting</span>' : ""}</span><span><b>₭${esc(fmt(cashLAK(c), "LAK"))}</b> <button type="button" data-ce="1" aria-label="Edit">✎</button></span></div>`; }).join("");
+}
 function renderHome() {
+  renderCash();
   const ls = monthLines().filter(spend);
   const by = {}; ls.forEach(e => { by[e.cur] = (by[e.cur] || 0) + e.amt; });
   const curs = CURS.filter(c => by[c]);
@@ -297,7 +344,7 @@ function itemHtml(e) {
   const mine = e.src === "me", wait = mine && outbox.some(o => o.id === e.id);
   const d = parseDate(e.date);
   return `<div class="it" data-id="${esc(e.id)}"><span class="d">${esc(e.desc)}</span><span class="a">${esc(SYM[e.cur] + fmt(e.amt, e.cur))}</span>
-  <span class="m">${e.cat === RET ? '<span class="tag warn">not spending</span>' : `<span class="tag">${esc(e.cat)}</span>`}${d ? `<span>${d.d} ${MN[d.m - 1]}</span>` : ""}${e.ref ? `<span>Ref ${esc(e.ref)}</span>` : ""}<span>${esc(e.ent)}</span>${e.remark ? `<span>${esc(e.remark)}</span>` : ""}${!mine ? "<span>Maiphaeng's sheet</span>" : (e.rcpts.length || (e.files || []).length) ? "" : '<span class="tag warn">no receipt</span>'}${wait ? '<span class="tag wait">waiting to sync</span>' : ""}</span>
+  <span class="m">${e.cat === RET ? '<span class="tag warn">not spending</span>' : `<span class="tag">${esc(e.cat)}</span>`}${d ? `<span>${d.d} ${MN[d.m - 1]}</span>` : ""}${e.ref ? `<span>Ref ${esc(e.ref)}</span>` : ""}<span>${esc(e.ent)}</span>${e.src === "me" && e.paid && e.paid !== "Petty cash" ? `<span class="tag">${esc(e.paid)}</span>` : ""}${e.remark ? `<span>${esc(e.remark)}</span>` : ""}${!mine ? "<span>Maiphaeng's sheet</span>" : (e.rcpts.length || (e.files || []).length) ? "" : '<span class="tag warn">no receipt</span>'}${wait ? '<span class="tag wait">waiting to sync</span>' : ""}</span>
   ${mine ? `<span class="acts">${e.rcpts.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener" title="Open receipt">📎${e.rcpts.length > 1 ? i + 1 : ""}</a>`).join("")}${(e.files || []).length ? `<button type="button" data-a="local" title="Receipts on this device">🖼${e.files.length}</button>` : ""}<button type="button" data-a="edit" aria-label="Edit">✎</button><button type="button" class="del" data-a="del" aria-label="Delete">×</button></span>` : ""}</div>`;
 }
 function filteredList() {
@@ -356,9 +403,10 @@ async function showLocal(e) {
 $("vClose").onclick = () => $("viewer").close();
 
 // ---------- add / edit form ----------
-let editing = null, draft = [], catPicked = false, selCat = "", selEnt = LS.get("dEnt", "LTA");
+let editing = null, draft = [], catPicked = false, selCat = "", selEnt = LS.get("dEnt", "LTA"), selPay = "Petty cash";
 function chips() {
   $("catChips").innerHTML = cats.map(c => `<button type="button" class="chip${c.name === selCat ? " on" : ""}" data-c="${esc(c.name)}">${esc(c.name)}</button>`).join("");
+  $("payChips").innerHTML = PAY.map(n => `<button type="button" class="chip${n === selPay ? " on" : ""}" data-p="${n}">${n}</button>`).join("");
   $("entChips").innerHTML = ENTS.map(n => `<button type="button" class="chip${n === selEnt ? " on" : ""}" data-e="${n}">${n}</button>`).join("");
   const c = $("iCur").value; $("quick").innerHTML = QUICK[c].map(v => `<button type="button" class="chip" data-q="${v}">+${esc(SYM[c] + v.toLocaleString("en-US"))}</button>`).join("");
   $("readBtn").hidden = !(LS.get("gkey", "") && draft.some(d => d.blob.type.startsWith("image/")));
@@ -368,17 +416,18 @@ function chips() {
 function thb() { const a = num($("iAmt").value), c = $("iCur").value, r = num($("iRate").value); $("thbOut").textContent = a ? "฿" + fmt(toTHB(a, c, r), "THB") + " · ₭" + fmt(toTHB(a, c, r) * rates.lak, "LAK") : "–"; }
 function resetForm() {
   editing = null; draft.forEach(d => d.url && URL.revokeObjectURL(d.url)); draft = []; catPicked = false; selCat = "";
-  $("frm").reset(); $("iDate").value = today(); $("iCur").value = LS.get("dCur", "LAK"); selEnt = LS.get("dEnt", "LTA");
+  $("frm").reset(); $("iDate").value = today(); $("iCur").value = LS.get("dCur", "LAK"); selEnt = LS.get("dEnt", "LTA"); selPay = "Petty cash";
   $("fTitle").textContent = "Add expense"; $("fSave").textContent = "Add expense"; $("fmsg").textContent = ""; $("fx").open = false; chips();
 }
 function startEdit(e) {
-  resetForm(); editing = e; catPicked = true; selCat = e.cat; selEnt = e.ent;
+  resetForm(); editing = e; catPicked = true; selCat = e.cat; selEnt = e.ent; selPay = e.paid || "Petty cash";
   $("iAmt").value = e.amt; $("iCur").value = e.cur; $("iDesc").value = e.desc; $("iDate").value = e.date; $("iRef").value = e.ref; $("iRem").value = e.remark; $("iRate").value = e.rate || ""; $("fx").open = !!e.rate;
   if (!cats.some(c => c.name === e.cat)) cats.push({name: e.cat, keys: ""});
   $("fTitle").textContent = "Edit expense"; $("fSave").textContent = "Save changes"; chips();
   location.hash = "add"; route();
 }
 $("catChips").onclick = ev => { const b = ev.target.closest("[data-c]"); if (!b) return; selCat = b.dataset.c; catPicked = true; chips(); };
+$("payChips").onclick = ev => { const b = ev.target.closest("[data-p]"); if (!b) return; selPay = b.dataset.p; chips(); };
 $("entChips").onclick = ev => { const b = ev.target.closest("[data-e]"); if (!b) return; selEnt = b.dataset.e; chips(); };
 $("quick").onclick = ev => { const b = ev.target.closest("[data-q]"); if (!b) return; $("iAmt").value = Math.round((num($("iAmt").value) + num(b.dataset.q)) * 100) / 100; thb(); };
 $("iCur").onchange = chips; $("iAmt").oninput = thb; $("iRate").oninput = thb;
@@ -409,7 +458,7 @@ $("frm").onsubmit = async ev => {
   const amt = num($("iAmt").value), desc = $("iDesc").value.trim(), date = $("iDate").value;
   if (!amt || !desc || !date) { $("fmsg").className = "msg err"; $("fmsg").textContent = "Add the amount, a description and the date."; return; }
   const e = editing || {id: uid(), rcpts: [], files: [], src: "me", added: new Date().toLocaleString("en-GB")};
-  Object.assign(e, {amt, desc, date, cur: $("iCur").value, cat: selCat || keyCat(desc) || "Other", ent: selEnt, ref: $("iRef").value.trim(), remark: $("iRem").value.trim(), rate: num($("iRate").value)});
+  Object.assign(e, {amt, desc, date, cur: $("iCur").value, cat: selCat || keyCat(desc) || "Other", ent: selEnt, ref: $("iRef").value.trim(), remark: $("iRem").value.trim(), rate: num($("iRate").value), paid: selPay});
   for (const d of draft) { const fid = uid(); try { await idb.put(fid, d.blob); e.files = (e.files || []).concat(fid); } catch { toast("Couldn't keep a receipt on this device."); } }
   if (!editing) { exps.push(e); queue({t: "add", id: e.id}); } else queue({t: "edit", id: e.id});
   LS.set("dCur", e.cur); LS.set("dEnt", e.ent);
@@ -452,6 +501,49 @@ $("readBtn").onclick = async () => {
   } finally { b.disabled = false; b.textContent = "✨ Read receipt"; }
 };
 
+// ---------- petty cash ----------
+let cEdit = null, cType = "Top-up";
+function cashForm(c, type) {
+  cEdit = c || null; cType = c ? c.type : type || "Top-up";
+  $("cashFrm").reset(); $("cMsgD").textContent = "";
+  $("cTitle").textContent = c ? "Edit petty cash" : cType === "Opening" ? "Opening petty cash" : "Add petty cash";
+  $("cAmt").value = c ? c.amt : ""; $("cCur").value = c ? c.cur : "LAK"; $("cRate").value = c && c.rate ? c.rate : "";
+  $("cDate").value = c ? c.date : cType === "Opening" ? month + "-01" : today(); $("cNote").value = c ? c.note : "";
+  $("cDel").hidden = !c; $("cDel").textContent = "Delete"; $("cDel").classList.remove("armed"); cashUi(); $("cashDlg").showModal();
+}
+function cashUi() {
+  document.querySelectorAll("#cType .chip").forEach(b => b.classList.toggle("on", b.dataset.t === cType));
+  $("cHint").textContent = cType === "Opening" ? "The cash in the box on this date. The balance starts again from here; expenses and top-ups before it no longer count." : "Money put into the petty cash box.";
+  const cur = $("cCur").value; $("cRateL").hidden = cur === "LAK";
+  const def = cur === "THB" ? rates.lak : rates.usd * rates.lak; $("cRate").placeholder = "Settings rate: " + def;
+  const a = num($("cAmt").value); $("cLak").textContent = a && cur !== "LAK" ? "= ₭" + fmt(a * (num($("cRate").value) || def), "LAK") : "";
+}
+$("cType").onclick = ev => { const b = ev.target.closest("[data-t]"); if (!b) return; cType = b.dataset.t; cashUi(); };
+["cCur", "cAmt", "cRate"].forEach(id => $(id).addEventListener("input", cashUi));
+$("cClose").onclick = () => $("cashDlg").close();
+$("addCash").onclick = () => cashForm(null, cash.some(c => c.type === "Opening") ? "Top-up" : "Opening");
+$("cashCard").addEventListener("click", ev => {
+  if (ev.target.closest("#setOpen")) return cashForm(null, "Opening");
+  const b = ev.target.closest("[data-ce]"); if (!b) return; const c = cash.find(x => x.id === b.closest(".ci").dataset.cid); if (c) cashForm(c);
+});
+$("cashFrm").onsubmit = ev => {
+  ev.preventDefault(); const amt = num($("cAmt").value), date = $("cDate").value;
+  if (!amt && cType !== "Opening" || !date) { $("cMsgD").className = "msg err"; $("cMsgD").textContent = "Add the amount and the date."; return; }
+  const c = cEdit || {id: uid(), added: new Date().toLocaleString("en-GB")};
+  Object.assign(c, {type: cType, amt, cur: $("cCur").value, rate: $("cCur").value === "LAK" ? 0 : num($("cRate").value), date, note: $("cNote").value.trim()});
+  if (!c.rate && c.cur !== "LAK") c.rate = c.cur === "THB" ? rates.lak : rates.usd * rates.lak;
+  if (!cEdit) cash.push(c);
+  queue({t: cEdit ? "edit" : "add", id: c.id, k: "cash"}); $("cashDlg").close(); render();
+  toast((cType === "Opening" ? "Opening balance" : "Top-up") + " saved" + (hasToken() ? "" : " on this device")); sync();
+};
+$("cDel").onclick = () => {
+  const b = $("cDel"); if (!cEdit) return;
+  if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Tap again to delete"; return; }
+  const pend = outbox.some(o => o.id === cEdit.id && o.t === "add"); outbox = outbox.filter(o => o.id !== cEdit.id);
+  if (!pend) outbox.push({t: "del", id: cEdit.id, k: "cash"});
+  cash = cash.filter(x => x !== cEdit); saveState(); $("cashDlg").close(); render(); toast("Deleted"); sync();
+};
+
 // ---------- settings ----------
 $("signIn").onclick = signIn; $("signOut").onclick = signOut;
 $("syncNow").onclick = () => { if (!hasToken()) signIn(); else sync(true); };
@@ -481,7 +573,7 @@ $("saveKey").onclick = async () => {
   try { await gemini([{text: 'Reply with the JSON {"ok": true}'}]); m.textContent = "✓ Key works"; } catch (e) { m.className = "msg err"; m.textContent = e && e.status === 429 ? "Key works, but today's free limit is used up." : "The key didn't work" + (e && e.message ? ": " + e.message : "."); }
 };
 $("sHist").onchange = () => { LS.set("showHist", $("sHist").checked); render(); if ($("sHist").checked && !hist.at) sync(true); };
-$("backup").onclick = () => download(new Blob([JSON.stringify({app: "sg-expenses", version: VERSION, at: new Date().toISOString(), exps, cats, rates, budget}, null, 1)], {type: "application/json"}), "SG Expenses backup " + today() + ".json");
+$("backup").onclick = () => download(new Blob([JSON.stringify({app: "sg-expenses", version: VERSION, at: new Date().toISOString(), exps, cash, cats, rates, budget}, null, 1)], {type: "application/json"}), "SG Expenses backup " + today() + ".json");
 $("restore").onchange = async ev => {
   const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
   try {
@@ -510,10 +602,10 @@ function reportData() {
   const by = {}; sp.forEach(e => { by[e.cat] = (by[e.cat] || 0) + toCur(e, rc); });
   const catRows = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, v]) => [c, sp.filter(e => e.cat === c).length, Math.round(v), total ? Math.round(v / total * 1000) / 10 : 0]);
   const months = [...new Set(sp.map(monthOf))].sort();
-  const monRows = months.map(k => [mLabel(k), Math.round((showHist() && hist.topups[k] || 0) * (rc === "THB" ? 1 / rates.lak : 1)), Math.round(sp.filter(e => monthOf(e) === k).reduce((a, e) => a + toCur(e, rc), 0)), sp.filter(e => monthOf(e) === k).length]);
-  const lines = ls.map(e => [e.date, e.desc, e.ref, e.cat, e.ent, e.amt, e.cur, Math.round(toCur(e, rc)), (e.rcpts || []).join(" "), e.remark, e.src === "mai" ? "Maiphaeng's sheet" : "Expense Log"]);
+  const monRows = months.map(k => [mLabel(k), Math.round(((showHist() && hist.topups[k] || 0) + cash.filter(c => c.type === "Top-up" && c.date.slice(0, 7) === k).reduce((a, c) => a + cashLAK(c), 0)) * (rc === "THB" ? 1 / rates.lak : 1)), Math.round(sp.filter(e => monthOf(e) === k).reduce((a, e) => a + toCur(e, rc), 0)), sp.filter(e => monthOf(e) === k).length]);
+  const lines = ls.map(e => [e.date, e.desc, e.ref, e.cat, e.ent, e.amt, e.cur, Math.round(toCur(e, rc)), (e.rcpts || []).join(" "), e.remark, e.src === "mai" ? "Maiphaeng's sheet" : "Expense Log", e.src === "mai" ? "Petty cash" : e.paid || "Petty cash"]);
   const title = "Expenses report " + (from.slice(0, 7) === to.slice(0, 7) ? mLabel(from.slice(0, 7)) : from + " to " + to);
-  return {rc, from, to, title, perCur, total, catRows, monRows, lines, n: sp.length};
+  return {rc, from, to, title, perCur, total, catRows, monRows, lines, n: sp.length, petty: pettyPeriod(from, to)};
 }
 const loadJs = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`) && (src.includes("xlsx") ? window.XLSX : window.jspdf)) return ok(); const t = document.createElement("script"); t.src = src; t.onload = ok; t.onerror = () => no(new Error("load")); document.head.appendChild(t); });
 async function download(blob, name) {
@@ -527,8 +619,10 @@ $("dlXlsx").onclick = async () => {
   const d = reportData(), wb = XLSX.utils.book_new();
   const add = (n, rows, w) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = w.map(x => ({wch: x})); XLSX.utils.book_append_sheet(wb, ws, n); };
   add("Summary", [[d.title], [`${d.from} to ${d.to} · ${d.n} expenses`], [], ["Currency", "Spent (own currency)"], ...d.perCur.map(([c, v]) => [c, v]), [], ["All currencies in " + d.rc, Math.round(d.total)], [`Rates: 1 THB = ${rates.lak} LAK, 1 USD = ${rates.usd} THB`], [], ["Category", "Lines", "Amount " + d.rc, "% of total"], ...d.catRows], [32, 18, 16, 10]);
+  const pt = d.petty, pv = v => v == null ? "" : Math.round(v);
+  add("Petty cash", [["Petty cash (LAK)", ""], [pt.startLabel, pv(pt.start)], ["+ Top-ups", pv(pt.topTotal)], ["− Paid from petty cash", pv(pt.spentTotal)], ["= Balance at " + d.to, pv(pt.end)], [], ["Date", "Type", "Amount", "Currency", "LAK per unit", "Amount LAK", "Note"], ...pt.tops.map(c => [c.date, c.type, c.amt, c.cur, c.rate || "", Math.round(cashLAK(c)), c.note])], [26, 14, 12, 9, 12, 14, 30]);
   add("By month", [["Month", "Top-ups " + d.rc, "Spent " + d.rc, "Lines"], ...d.monRows], [14, 16, 16, 8]);
-  add("Expenses", [["Date", "Description", "Ref No", "Category", "Entity", "Amount", "Currency", "Amount " + d.rc, "Receipts", "Remark", "Source"], ...d.lines], [11, 40, 10, 24, 9, 13, 8, 14, 45, 36, 18]);
+  add("Expenses", [["Date", "Description", "Ref No", "Category", "Entity", "Amount", "Currency", "Amount " + d.rc, "Receipts", "Remark", "Source", "Paid with"], ...d.lines], [11, 40, 10, 24, 9, 13, 8, 14, 45, 36, 18, 14]);
   await download(new Blob([XLSX.write(wb, {bookType: "xlsx", type: "array"})], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), d.title + ".xlsx");
   m.textContent = "";
 };
@@ -541,6 +635,7 @@ $("dlPdf").onclick = async () => {
   doc.setFontSize(18); doc.text(d.title, 36, 44); doc.setFontSize(9); doc.setTextColor(90);
   doc.text(`${d.from} to ${d.to} · ${d.n} expenses · Prepared ${new Date().toLocaleDateString("en-GB")} · Rates 1 THB = ${rates.lak} LAK, 1 USD = ${rates.usd} THB`, 36, 60); doc.setTextColor(0);
   doc.autoTable({...st, startY: 74, head: [["Currency", "Spent"]], body: d.perCur.map(([c, v]) => [c, n(Math.round(v * 100) / 100)]).concat([["All in " + d.rc, n(Math.round(d.total))]]), tableWidth: 220, columnStyles: {1: {halign: "right"}}});
+  const pt = d.petty; if (pt.end != null) doc.autoTable({...st, startY: 74, margin: {left: 300, right: 36}, head: [["Petty cash (LAK)", ""]], body: [[pt.startLabel, pt.start == null ? "–" : n(Math.round(pt.start))], ["+ Top-ups", n(Math.round(pt.topTotal))], ["- Paid from petty cash", n(Math.round(pt.spentTotal))], ["= Balance at " + d.to, n(Math.round(pt.end))]], tableWidth: 260, columnStyles: {1: {halign: "right"}}});
   const y = doc.lastAutoTable.finalY + 16;
   doc.autoTable({...st, startY: y, head: [["Category", "Lines", "Amount " + d.rc, "%"]], body: d.catRows.map(r => r.map(n)), tableWidth: 380, columnStyles: {1: {halign: "right"}, 2: {halign: "right"}, 3: {halign: "right"}}});
   doc.autoTable({...st, startY: y, margin: {left: 440, right: 36}, head: [["Month", "Top-ups " + d.rc, "Spent " + d.rc, "Lines"]], body: d.monRows.map(r => r.map(n)), columnStyles: {1: {halign: "right"}, 2: {halign: "right"}, 3: {halign: "right"}}});

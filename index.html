@@ -27,8 +27,14 @@
 <main class="wrap">
  <!-- HOME -->
  <section class="view" id="v-home">
+  <div class="card cashc" id="cashCard">
+   <div class="row-h"><span class="lbl">Petty cash left</span><button class="btn sm" type="button" id="addCash">+ Add petty cash</button></div>
+   <b class="cbig" id="cashLeft">–</b>
+   <div id="cashRows"></div>
+   <div id="cashList"></div>
+  </div>
   <div class="card hero">
-   <span class="lbl">This month</span>
+   <span class="lbl">Spent this month</span>
    <div id="totals"></div>
    <div id="budget"></div>
   </div>
@@ -62,6 +68,7 @@
     <label class="f">Ref No<input id="iRef" placeholder="Receipt or slip no."></label>
    </div>
    <div class="f">Project / entity<div class="chips" id="entChips"></div></div>
+   <div class="f">Paid with<div class="chips" id="payChips"></div><span class="small">Only “Petty cash” is taken off the petty cash balance.</span></div>
    <details class="f" id="fx"><summary>Paid by changing money?</summary>
     <div class="g2" style="margin-top:10px">
      <label class="f">THB per 1 unit<input id="iRate" type="number" step="any" min="0" inputmode="decimal" placeholder="Leave empty for Settings rate"></label>
@@ -173,6 +180,18 @@
 </nav>
 
 <dialog id="viewer"><div class="vbox"><button class="x" type="button" id="vClose" aria-label="Close">×</button><div id="vBody"></div></div></dialog>
+<dialog id="cashDlg"><form id="cashFrm" class="vbox" method="dialog">
+ <button class="x" type="button" id="cClose" aria-label="Close">×</button>
+ <h2 id="cTitle">Add petty cash</h2>
+ <div class="chips" id="cType"><button type="button" class="chip on" data-t="Top-up">Top-up (cash added)</button><button type="button" class="chip" data-t="Opening">Opening balance</button></div>
+ <p class="small" id="cHint">Money put into the petty cash box.</p>
+ <label class="f">Amount<div class="amt"><input id="cAmt" type="number" inputmode="decimal" step="any" min="0" required placeholder="0"><select id="cCur" aria-label="Currency"><option>LAK</option><option>THB</option><option>USD</option></select></div></label>
+ <label class="f" id="cRateL" hidden>LAK per 1 unit (exchange rate)<input id="cRate" type="number" step="any" min="0" inputmode="decimal"><em class="small" id="cLak"></em></label>
+ <label class="f">Date<input id="cDate" type="date" required></label>
+ <label class="f">Note<input id="cNote" placeholder="e.g. 5,000 THB from Samboun"></label>
+ <p class="msg" id="cMsgD"></p>
+ <div class="fa"><button class="btn warn" type="button" id="cDel" hidden>Delete</button><button class="btn pri" type="submit">Save</button></div>
+</form></dialog>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://accounts.google.com/gsi/client" async></script>
