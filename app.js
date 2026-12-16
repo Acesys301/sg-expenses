@@ -1,6 +1,6 @@
 /* SG Expenses — installable web app that saves to Google Sheets and Drive. */
 (() => {
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const DEF = {
   log: "1f55WMYU-4Ux5gQAvXu-i0wt5mTZ0EYk5oV3ZiyftZME",   // Monthly Expenses 2026-2027
   src: "1oBJ3WROwlvQ8HpWhCwpWG5YdwgAZUA25lJxjVlc19Ig",   // Maiphaeng: Petty cash tracking 2026

@@ -11,6 +11,7 @@ button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
 .wrap{max-width:720px;margin:0 auto;padding:0 14px}
 .bar{background:var(--hero);color:#fff;position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top)}
 .bar .wrap{display:flex;align-items:center;gap:8px;min-height:60px}
+.brand{display:flex;justify-content:center;padding-top:8px;margin-bottom:-6px}.brand img{height:48px;width:auto;display:block}
 .mtitle{flex:1;text-align:center;line-height:1.2}
 .mtitle b{display:block;font:700 20px "Inter Tight",sans-serif}
 .mtitle small{color:var(--lime);font-size:12px}
