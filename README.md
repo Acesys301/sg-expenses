@@ -1,8 +1,8 @@
-# Mai Expense Tracker
+# SG Expenses
 
 Installable web app (PWA) for LTA & Star Gaming petty cash. It saves every expense to Google Sheets and every receipt to Google Drive, and it works offline.
 
-**App:** <https://acesys301.github.io/mai-expense-tracker/> · **First-time setup:** [SETUP.md](SETUP.md)
+**App:** <https://acesys301.github.io/sg-expenses/> · **First-time setup:** [SETUP.md](SETUP.md)
 
 ## Screens
 

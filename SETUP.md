@@ -5,7 +5,7 @@ The app signs in with your Google account and saves straight to your Google Shee
 ## 1. Create a Google Cloud project
 
 1. Go to <https://console.cloud.google.com/> and sign in with **soksambuon@gmail.com** (the account that owns the Drive files).
-2. At the top, click the project picker, then **New project**. Name it `Expense Tracker`, then click **Create**. Make sure the new project is selected.
+2. At the top, click the project picker, then **New project**. Name it `SG Expenses`, then click **Create**. Make sure the new project is selected.
 
 ## 2. Turn on the Sheets and Drive APIs
 
@@ -15,7 +15,7 @@ The app signs in with your Google account and saves straight to your Google Shee
 ## 3. Set up the sign-in screen
 
 1. Open <https://console.cloud.google.com/auth/overview> and click **Get started**.
-2. App name: `Expense Tracker`. Support email: your Gmail. Click **Next**.
+2. App name: `SG Expenses`. Support email: your Gmail. Click **Next**.
 3. Audience: choose **External**. Click **Next**.
 4. Contact email: your Gmail. Click **Next**, tick the agreement, then **Create**.
 5. Go to **Audience** (left menu). Under **Test users**, click **Add users** and add every Gmail that will use the app (your own, and Mai's if she uses it). Click **Save**.
@@ -24,14 +24,14 @@ The app signs in with your Google account and saves straight to your Google Shee
 ## 4. Create the Client ID
 
 1. Go to **Clients** (left menu), then **Create client**.
-2. Application type: **Web application**. Name: `Expense Tracker web`.
+2. Application type: **Web application**. Name: `SG Expenses web`.
 3. Under **Authorized JavaScript origins**, click **Add URI** and type exactly:
    `https://acesys301.github.io`
 4. Click **Create**. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`). You don't need the client secret.
 
 ## 5. Put it in the app
 
-1. Open the app: <https://acesys301.github.io/mai-expense-tracker/>
+1. Open the app: <https://acesys301.github.io/sg-expenses/>
 2. Go to **Settings**, open **Google Client ID (one-time setup)**, paste it, and tap **Save Client ID**.
 3. Tap **Sign in with Google** and choose your account.
 4. Google shows "Google hasn't verified this app". Tap **Continue** (it's your own app). Tick the boxes to allow Sheets and Drive, then **Continue**.

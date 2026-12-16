@@ -1,6 +1,6 @@
 {
-  "name": "Mai Expense Tracker",
-  "short_name": "Expenses",
+  "name": "SG Expenses",
+  "short_name": "SG Expenses",
   "description": "Petty cash expense tracker for LTA & Star Gaming, saved in Google Drive.",
   "start_url": "./",
   "scope": "./",

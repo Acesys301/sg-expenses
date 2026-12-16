@@ -1,4 +1,4 @@
-/* Mai Expense Tracker — installable web app that saves to Google Sheets and Drive. */
+/* SG Expenses — installable web app that saves to Google Sheets and Drive. */
 (() => {
 const VERSION = "1.0.0";
 const DEF = {
@@ -481,7 +481,7 @@ $("saveKey").onclick = async () => {
   try { await gemini([{text: 'Reply with the JSON {"ok": true}'}]); m.textContent = "✓ Key works"; } catch (e) { m.className = "msg err"; m.textContent = e && e.status === 429 ? "Key works, but today's free limit is used up." : "The key didn't work" + (e && e.message ? ": " + e.message : "."); }
 };
 $("sHist").onchange = () => { LS.set("showHist", $("sHist").checked); render(); if ($("sHist").checked && !hist.at) sync(true); };
-$("backup").onclick = () => download(new Blob([JSON.stringify({app: "mai-expense-tracker", version: VERSION, at: new Date().toISOString(), exps, cats, rates, budget}, null, 1)], {type: "application/json"}), "Expenses backup " + today() + ".json");
+$("backup").onclick = () => download(new Blob([JSON.stringify({app: "sg-expenses", version: VERSION, at: new Date().toISOString(), exps, cats, rates, budget}, null, 1)], {type: "application/json"}), "SG Expenses backup " + today() + ".json");
 $("restore").onchange = async ev => {
   const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
   try {
