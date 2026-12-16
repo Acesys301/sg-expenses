@@ -1,34 +1,41 @@
-# Expense tracker
+# Mai Expense Tracker
 
-Petty cash expense tracker for LTA & Star Gaming. Expenses, receipts and categories are saved in Google Drive.
+Installable web app (PWA) for LTA & Star Gaming petty cash. It saves every expense to Google Sheets and every receipt to Google Drive, and it works offline.
 
-The app is a single page, `index.html`. It runs as a Claude artifact:
-https://claude.ai/artifact/ShFYDrkXzvYaEceckG5QRc
+**App:** <https://vichhka.github.io/expense-tracker/> · **First-time setup:** [SETUP.md](SETUP.md)
 
 ## Screens
 
-- **Expenses**: go month by month and filter by entity, category or search. Add, edit or delete an expense, with a receipt photo or PDF.
-- **Reports**: totals by category and by month, plus a month by category table. Copy the report, or download it as Excel or PDF.
-- **Categories**: add or remove categories, with keywords so the form can pick one from the description.
-- **Settings**: USD→THB and THB→LAK rates, default currency and entity for new expenses, and links to the Drive files.
+| Tab | What you do there |
+| --- | --- |
+| Home | This month's total for each currency (LAK, THB, USD, never mixed), monthly budget bar, spending by category, latest expenses |
+| Add | Amount with quick buttons, currency, category, description, date, Ref No, entity (LTA / SGC / Shared), exchange rate, remark, up to 8 receipt photos or PDFs, ✨ Read receipt with Google AI |
+| Expenses | The month's expenses by day, search and filters, edit ✎, delete ×, open receipts, export PDF or Excel for this month, last month, this year or any dates |
+| Settings | Google sign-in, budget, exchange rates, categories, Google AI key, Maiphaeng's history on/off, Drive links, backup and restore |
 
-## Where the data lives (Google Drive)
+Use ‹ and › at the top to move between months.
+
+## Where the data lives
 
 | What | Where |
 | --- | --- |
-| New expenses | "Monthly Expenses 2026-2027", tab **Expense Log** (A Date · B Description · C Ref No · D Category · E Amount · F Currency · G THB per unit · H Amount THB · I Entity · J Remark · K Added at · L Receipt link) |
-| Categories | same file, tab **Expense Categories** (A Name · B Keywords) |
-| Rates | same file, tab **Setup**, C4 (USD→THB) and C5 (THB→LAK) |
-| Receipts | Accounting/Receipts/YYYY-MM |
-| Maiphaeng's history (read only) | "Petty cash tracking 2026", tabs Feb-26 to December-26 |
+| Expenses | "Monthly Expenses 2026-2027" → tab **Expense Log** (A Date · B Description · C Ref No · D Category · E Amount · F Currency · G THB per unit · H Amount THB · I Entity · J Remark · K Added at · L Receipt links · M App ID) |
+| Categories | same file → tab **Expense Categories** (A Name · B Keywords) |
+| Exchange rates | same file → tab **Setup**, C4 (1 USD = THB) and C5 (1 THB = LAK) |
+| Monthly budget | same file → tab **Setup**, C7 (LAK) |
+| Receipts | Drive → Accounting/Receipts/YYYY-MM |
+| Maiphaeng's history | "Petty cash tracking 2026", tabs Feb-26 to December-26 (read only) |
 
-Deleting an expense blanks its row in the Expense Log. Its receipt file stays in Drive.
+Deleting an expense blanks its row. Its receipt file stays in Drive.
 
-## How it connects
+## How it works
 
-The page uses the Claude artifact runtime (`window.claude.use("mcp")`) to call the viewer's Google Sheets and Google Drive connectors, and `window.claude.use("downloads")` to save Excel and PDF files. Opened outside claude.ai (for example from GitHub Pages or a local file), it shows the screens but cannot reach Drive.
+- Plain HTML, CSS and JavaScript (`index.html`, `style.css`, `app.js`). No build step.
+- Google Identity Services gives the app a sign-in token; the app calls the Sheets and Drive APIs directly from the browser. Nothing goes through any other server.
+- `sw.js` caches the app so it opens offline. New and changed expenses wait in the device's storage (receipts in IndexedDB) and sync when online.
+- The Client ID and the Google AI key are stored only in each device's browser storage, never in this repository.
+- `claude-artifact/` is the earlier version that runs inside Claude.
 
-## Updating
+## Releasing a change
 
-Edit `index.html`, then republish it to the artifact. The artifact declares these connector tools:
-Google Sheets `get_values`, `append_values`, `update_values`; Google Drive `search_files`, `create_file`; plus `downloads`.
+Edit the files, bump `VERSION` in `app.js` and in `sw.js`, then push to `main`. GitHub Pages publishes it in about a minute. Phones get it the next time the app is fully closed and opened again.

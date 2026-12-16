@@ -1,0 +1,14 @@
+{
+  "name": "Mai Expense Tracker",
+  "short_name": "Expenses",
+  "description": "Petty cash expense tracker for LTA & Star Gaming, saved in Google Drive.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f4",
+  "theme_color": "#00463c",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
