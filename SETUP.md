@@ -1,6 +1,6 @@
 # One-time setup: Google Client ID (about 5 minutes)
 
-The app signs in with your Google account and saves straight to your Google Sheets and Drive. Google needs a free "Client ID" that says the app at `https://vichhka.github.io` is allowed to ask you for sign-in. You do this once. It costs nothing and needs no card.
+The app signs in with your Google account and saves straight to your Google Sheets and Drive. Google needs a free "Client ID" that says the app at `https://acesys301.github.io` is allowed to ask you for sign-in. You do this once. It costs nothing and needs no card.
 
 ## 1. Create a Google Cloud project
 
@@ -26,12 +26,12 @@ The app signs in with your Google account and saves straight to your Google Shee
 1. Go to **Clients** (left menu), then **Create client**.
 2. Application type: **Web application**. Name: `Expense Tracker web`.
 3. Under **Authorized JavaScript origins**, click **Add URI** and type exactly:
-   `https://vichhka.github.io`
+   `https://acesys301.github.io`
 4. Click **Create**. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`). You don't need the client secret.
 
 ## 5. Put it in the app
 
-1. Open the app: <https://vichhka.github.io/expense-tracker/>
+1. Open the app: <https://acesys301.github.io/mai-expense-tracker/>
 2. Go to **Settings**, open **Google Client ID (one-time setup)**, paste it, and tap **Save Client ID**.
 3. Tap **Sign in with Google** and choose your account.
 4. Google shows "Google hasn't verified this app". Tap **Continue** (it's your own app). Tick the boxes to allow Sheets and Drive, then **Continue**.
