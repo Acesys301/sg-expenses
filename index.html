@@ -99,7 +99,7 @@
    <input id="q" type="search" placeholder="Search description, Ref No or remark" aria-label="Search">
    <select id="fCat" aria-label="Category"><option value="">All categories</option></select>
    <select id="fEnt" aria-label="Entity"><option value="">All entities</option><option>LTA</option><option>SGC</option><option>Shared</option></select>
-   <button class="btn" id="expBtn" type="button">Export report</button>
+   <button class="btn" id="expBtn" type="button">Reports</button>
   </div>
   <div class="card" id="exportBox" hidden>
    <h3>Export report</h3>
@@ -112,6 +112,8 @@
    <label class="f"><span>Show amounts in</span><select id="rCur"><option>LAK</option><option>THB</option></select></label>
    <div class="tools"><button class="btn pri" type="button" id="dlPdf">PDF report</button><button class="btn pri" type="button" id="dlXlsx">Excel</button></div>
    <p class="small" id="dlMsg"></p>
+   <p class="small">Each report is downloaded and also saved to Google Drive in Accounting/Expenses Reports/YYYY-MM (a whole year goes in a YYYY folder). Saving the same report again replaces the old copy.</p>
+   <div id="savedReps"></div>
   </div>
   <div id="list"></div>
  </section>

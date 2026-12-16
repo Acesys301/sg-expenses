@@ -1,10 +1,11 @@
 /* SG Expenses — installable web app that saves to Google Sheets and Drive. */
 (() => {
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const DEF = {
   log: "1f55WMYU-4Ux5gQAvXu-i0wt5mTZ0EYk5oV3ZiyftZME",   // Monthly Expenses 2026-2027
   src: "1oBJ3WROwlvQ8HpWhCwpWG5YdwgAZUA25lJxjVlc19Ig",   // Maiphaeng: Petty cash tracking 2026
-  receipts: "1MBFQHK-2W-r3C73JpQWd6Z2QuyVkPPIi"          // Accounting/Receipts
+  receipts: "1MBFQHK-2W-r3C73JpQWd6Z2QuyVkPPIi",         // Accounting/Receipts
+  reports: "1kFLC2c7bHYzYb2wbvU_GMN7OIkoPdwS4"           // Accounting/Expenses Reports
 };
 const SCOPES = "openid email https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive";
 const LOGR = "'Expense Log'", CATR = "'Expense Categories'", CASHR = "'Petty Cash'";
@@ -151,6 +152,42 @@ async function uploadFile(blob, name, parent) {
   fd.append("file", blob);
   const r = await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", {method: "POST", body: fd});
   return r.webViewLink || "https://drive.google.com/file/d/" + r.id + "/view";
+}
+
+async function childFolder(parent, name) {
+  const q = `'${parent}' in parents and name = '${name.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  const r = await api(DR + "?fields=files(id)&q=" + enc(q));
+  return r.files && r.files[0] ? r.files[0].id : (await api(DR + "?fields=id", jsonOpt("POST", {name, mimeType: "application/vnd.google-apps.folder", parents: [parent]}))).id;
+}
+const reportsRoot = DEF.reports;
+async function reportsFolder(ym) { return folderCache["rep" + ym] || (folderCache["rep" + ym] = await childFolder(reportsRoot, ym)); }
+// Save a report into Accounting/Expenses Reports/<folder>; a report with the same name is replaced, not duplicated.
+async function saveReport(blob, name, sub) {
+  const folder = await reportsFolder(sub);
+  const q = `'${folder}' in parents and name = '${name.replace(/'/g, "\\'")}' and trashed = false`;
+  const ex = (await api(DR + "?fields=files(id)&q=" + enc(q))).files || [];
+  const fd = new FormData();
+  fd.append("metadata", new Blob([JSON.stringify(ex.length ? {} : {name, parents: [folder]})], {type: "application/json"}));
+  fd.append("file", blob);
+  const r = ex.length ? await api("https://www.googleapis.com/upload/drive/v3/files/" + ex[0].id + "?uploadType=multipart&fields=id,webViewLink", {method: "PATCH", body: fd})
+    : await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", {method: "POST", body: fd});
+  const url = r.webViewLink || "https://drive.google.com/file/d/" + r.id + "/view";
+  const saved = LS.get("reports", []).filter(x => x.name !== name); saved.unshift({name, url, at: Date.now()}); LS.set("reports", saved.slice(0, 20)); renderSaved();
+  return url;
+}
+function renderSaved() {
+  const s = LS.get("reports", []), el = $("savedReps"); if (!el) return;
+  el.innerHTML = `<a class="small" href="https://drive.google.com/drive/folders/${esc(reportsRoot)}" target="_blank" rel="noopener">Open the Expenses Reports folder in Drive</a>` +
+    s.slice(0, 6).map(x => `<div class="ci"><span>${esc(x.name)}</span><a href="${esc(x.url)}" target="_blank" rel="noopener">Open in Drive</a></div>`).join("");
+}
+async function deliver(blob, name, d) {
+  await download(blob, name);
+  const m = $("dlMsg");
+  if (!hasToken()) { m.innerHTML = 'Downloaded. <a href="#" id="dlSign">Sign in</a> to also save it to Google Drive.'; $("dlSign").onclick = ev => { ev.preventDefault(); signIn(); }; return; }
+  m.textContent = "Saving to Google Drive…";
+  const sub = d.from.slice(0, 7) === d.to.slice(0, 7) ? d.from.slice(0, 7) : d.from.slice(0, 4);
+  try { const url = await saveReport(blob, name, sub); m.innerHTML = `Saved to Drive: Expenses Reports/${esc(sub)}. <a href="${esc(url)}" target="_blank" rel="noopener">Open it</a>`; }
+  catch (e) { m.textContent = "Downloaded, but couldn't save to Drive: " + (e.message || (e.code === "auth" ? "sign in again" : "offline")); }
 }
 
 // ---------- sheet rows ----------
@@ -371,7 +408,7 @@ function renderSettings() {
   $("sKey").value = LS.get("gkey", ""); $("sModel").value = LS.get("gmodel", "");
   $("sHist").checked = showHist();
   $("catEdit").innerHTML = cats.map((c, i) => `<div class="ce" data-i="${i}"><input value="${esc(c.name)}" aria-label="Category name" data-k="name"><input value="${esc(c.keys)}" placeholder="Keywords" aria-label="Keywords" data-k="keys"><button type="button" data-rm="${i}" aria-label="Remove ${esc(c.name)}">×</button></div>`).join("");
-  $("links").innerHTML = [["Expense Log tab", `https://docs.google.com/spreadsheets/d/${DEF.log}/edit`], ["Receipts folder", `https://drive.google.com/drive/folders/${DEF.receipts}`], ["Maiphaeng's Petty cash tracking 2026", `https://docs.google.com/spreadsheets/d/${DEF.src}/edit`]].map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join("");
+  $("links").innerHTML = [["Expense Log tab", `https://docs.google.com/spreadsheets/d/${DEF.log}/edit`], ["Receipts folder", `https://drive.google.com/drive/folders/${DEF.receipts}`], ["Expenses Reports folder", `https://drive.google.com/drive/folders/${DEF.reports}`], ["Maiphaeng's Petty cash tracking 2026", `https://docs.google.com/spreadsheets/d/${DEF.src}/edit`]].map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join("");
   $("ver").textContent = "Version " + VERSION;
 }
 function render() { renderHome(); renderList(); syncLabel(); if ($("v-settings").classList.contains("on")) renderSettings(); }
@@ -584,7 +621,7 @@ $("restore").onchange = async ev => {
 };
 
 // ---------- reports ----------
-$("expBtn").onclick = () => { $("exportBox").hidden = !$("exportBox").hidden; if (!$("rFrom").value) setRange("this"); };
+$("expBtn").onclick = () => { $("exportBox").hidden = !$("exportBox").hidden; renderSaved(); if (!$("rFrom").value) setRange("this"); };
 function setRange(r) {
   const t = today(), y = t.slice(0, 4);
   const [a, b] = r === "this" ? [month + "-01", month + "-31"] : r === "last" ? [addM(month, -1) + "-01", addM(month, -1) + "-31"] : [y + "-01-01", y + "-12-31"];
@@ -623,8 +660,7 @@ $("dlXlsx").onclick = async () => {
   add("Petty cash", [["Petty cash (LAK)", ""], [pt.startLabel, pv(pt.start)], ["+ Top-ups", pv(pt.topTotal)], ["− Paid from petty cash", pv(pt.spentTotal)], ["= Balance at " + d.to, pv(pt.end)], [], ["Date", "Type", "Amount", "Currency", "LAK per unit", "Amount LAK", "Note"], ...pt.tops.map(c => [c.date, c.type, c.amt, c.cur, c.rate || "", Math.round(cashLAK(c)), c.note])], [26, 14, 12, 9, 12, 14, 30]);
   add("By month", [["Month", "Top-ups " + d.rc, "Spent " + d.rc, "Lines"], ...d.monRows], [14, 16, 16, 8]);
   add("Expenses", [["Date", "Description", "Ref No", "Category", "Entity", "Amount", "Currency", "Amount " + d.rc, "Receipts", "Remark", "Source", "Paid with"], ...d.lines], [11, 40, 10, 24, 9, 13, 8, 14, 45, 36, 18, 14]);
-  await download(new Blob([XLSX.write(wb, {bookType: "xlsx", type: "array"})], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), d.title + ".xlsx");
-  m.textContent = "";
+  await deliver(new Blob([XLSX.write(wb, {bookType: "xlsx", type: "array"})], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), d.title + ".xlsx", d);
 };
 $("dlPdf").onclick = async () => {
   const m = $("dlMsg"); m.textContent = "Preparing PDF…";
@@ -641,7 +677,7 @@ $("dlPdf").onclick = async () => {
   doc.autoTable({...st, startY: y, margin: {left: 440, right: 36}, head: [["Month", "Top-ups " + d.rc, "Spent " + d.rc, "Lines"]], body: d.monRows.map(r => r.map(n)), columnStyles: {1: {halign: "right"}, 2: {halign: "right"}, 3: {halign: "right"}}});
   doc.addPage(); doc.setFontSize(13); doc.text("Expenses (" + d.lines.length + ")", 36, 40);
   doc.autoTable({...st, startY: 50, head: [["Date", "Description", "Ref No", "Category", "Entity", "Amount", "Cur", d.rc, "Receipt", "Remark"]], body: d.lines.map(r => [r[0], r[1], r[2], r[3], r[4], n(r[5]), r[6], n(r[7]), r[8] ? "Yes" : "", r[9]]), styles: {fontSize: 7, cellPadding: 2}, columnStyles: {1: {cellWidth: 170}, 5: {halign: "right"}, 7: {halign: "right"}, 9: {cellWidth: 150}}});
-  await download(doc.output("blob"), d.title + ".pdf"); m.textContent = "";
+  await deliver(doc.output("blob"), d.title + ".pdf", d);
 };
 
 // ---------- boot ----------
